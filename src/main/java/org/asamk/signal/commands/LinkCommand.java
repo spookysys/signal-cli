@@ -35,6 +35,8 @@ public class LinkCommand implements ProvisioningCommand {
     public void attachToSubparser(final Subparser subparser) {
         subparser.help("Link to an existing device, instead of registering a new number.");
         subparser.addArgument("-n", "--name").help("Specify a name to describe this new device.");
+        subparser.addArgument("--transfer-history")
+                .help("Link and sync: ask the primary device to transfer its message history and export it to this file (JSON; the raw decrypted frames are written next to it as <file>.binproto).");
     }
 
     @Override
@@ -49,6 +51,10 @@ public class LinkCommand implements ProvisioningCommand {
         if (deviceName == null) {
             deviceName = "cli";
         }
+        final var transferHistory = ns.getString("transfer-history");
+        if (transferHistory != null) {
+            m.setTransferArchiveOutput(new java.io.File(transferHistory));
+        }
         try {
             final URI deviceLinkUri = m.getDeviceLinkUri();
             if (System.console() != null) {
@@ -57,6 +63,9 @@ public class LinkCommand implements ProvisioningCommand {
             writer.println("{}", deviceLinkUri);
             var number = m.finishDeviceLink(deviceName);
             writer.println("Associated with: {}", number);
+            if (transferHistory != null) {
+                writer.println("Transferred message history: {}", transferHistory);
+            }
         } catch (TimeoutException e) {
             throw new UserErrorException("Link request timed out, please try again.");
         } catch (IOException e) {

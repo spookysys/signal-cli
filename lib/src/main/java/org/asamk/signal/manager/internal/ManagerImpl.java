@@ -2060,4 +2060,17 @@ public class ManagerImpl implements Manager {
 
         account = null;
     }
+
+    /**
+     * Link-and-sync: fetch the message-history archive the primary device
+     * uploaded for this freshly linked device and export it (see
+     * {@link org.asamk.signal.manager.helper.LinkAndSyncHelper}).
+     */
+    public void downloadTransferArchive(final byte[] ephemeralBackupKey, final java.io.File out) throws IOException {
+        org.asamk.signal.manager.helper.LinkAndSyncHelper.downloadAndExport(dependencies,
+                account.getAci(),
+                ephemeralBackupKey,
+                out,
+                java.time.Duration.ofMinutes(20));
+    }
 }

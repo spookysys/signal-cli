@@ -82,7 +82,9 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
     private final String password;
     private final CompletableFuture<String> urlFuture = new CompletableFuture<>();
     private final CompletableFuture<SecondaryProvisioningCipher.ProvisioningDecryptResult<ProvisionMessage>> messageFuture = new CompletableFuture<>();
-    private final Closeable socketHandle;
+    private Closeable socketHandle;
+    private final IdentityKeyPair tempIdentityKey;
+    private java.io.File transferArchiveOut;
 
     public ProvisioningManagerImpl(
             PathConfig pathConfig,
@@ -97,10 +99,29 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
         this.newManagerListener = newManagerListener;
         this.accountsStore = accountsStore;
 
-        final IdentityKeyPair tempIdentityKey = KeyUtils.generateIdentityKeyPair();
+        this.tempIdentityKey = KeyUtils.generateIdentityKeyPair();
         password = KeyUtils.createPassword();
+    }
 
-        socketHandle = ProvisioningSocket.Companion.start(new ProvisioningSocket.Mode.Link(false),
+    @Override
+    public void setTransferArchiveOutput(final java.io.File out) {
+        if (socketHandle != null) {
+            throw new IllegalStateException("setTransferArchiveOutput must be called before getDeviceLinkUri");
+        }
+        this.transferArchiveOut = out;
+    }
+
+    /**
+     * Open the provisioning socket. Deferred from the constructor so the
+     * link-and-sync capability (decided by the command's arguments) can be
+     * advertised in the provisioning URL.
+     */
+    private synchronized void ensureSocketStarted() {
+        if (socketHandle != null) {
+            return;
+        }
+        final var linkAndSync = transferArchiveOut != null;
+        socketHandle = ProvisioningSocket.Companion.start(new ProvisioningSocket.Mode.Link(linkAndSync),
                 tempIdentityKey,
                 serviceEnvironmentConfig.signalServiceConfiguration(),
                 (id, t) -> {
@@ -112,6 +133,7 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
 
     @Override
     public URI getDeviceLinkUri() throws TimeoutException, IOException {
+        ensureSocketStarted();
         try {
             var url = urlFuture.get(30, TimeUnit.SECONDS);
             return new URI(url);
@@ -129,6 +151,7 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
 
     @Override
     public String finishDeviceLink(String deviceName) throws IOException, TimeoutException, UserAlreadyExistsException {
+        ensureSocketStarted();
         SecondaryProvisioningCipher.ProvisioningDecryptResult<ProvisionMessage> decryptResult;
         try {
             decryptResult = messageFuture.get(120, TimeUnit.SECONDS);
@@ -272,6 +295,19 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
                             e);
                 }
 
+                if (transferArchiveOut != null) {
+                    if (msg.ephemeralBackupKey == null) {
+                        logger.warn(
+                                "Link and sync: the primary device did not provide an ephemeral backup key — no message history will be transferred (old app version, or transfer declined).");
+                    } else {
+                        try {
+                            m.downloadTransferArchive(msg.ephemeralBackupKey.toByteArray(), transferArchiveOut);
+                        } catch (Exception e) {
+                            logger.error("Link and sync: failed to download/export the transferred message history", e);
+                        }
+                    }
+                }
+
                 if (newManagerListener != null) {
                     newManagerListener.accept(m);
                     m = null;
@@ -297,7 +333,9 @@ public class ProvisioningManagerImpl implements ProvisioningManager, Closeable {
 
     @Override
     public void close() throws IOException {
-        socketHandle.close();
+        if (socketHandle != null) {
+            socketHandle.close();
+        }
     }
 
     private void cleanupPartialAccount(final SignalAccount account, final String accountPath, final Exception cause) {
