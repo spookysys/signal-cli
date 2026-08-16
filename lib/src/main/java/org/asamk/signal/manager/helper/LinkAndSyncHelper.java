@@ -29,7 +29,10 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 import javax.crypto.Cipher;
@@ -67,6 +70,7 @@ public final class LinkAndSyncHelper {
     private static final byte[] FORWARD_SECRECY_MAGIC = {'S', 'B', 'A', 'C', 'K', 'U', 'P', 0x01};
     private static final long MAX_ARCHIVE_BYTES = 8L * 1024 * 1024 * 1024;
     private static final int POLL_SECONDS = 60;
+    private static final Pattern MASTER_KEY_JSON = Pattern.compile("\"masterKey\"\\s*:\\s*\"([A-Za-z0-9+/=]+)\"");
 
     private LinkAndSyncHelper() {
     }
@@ -270,6 +274,7 @@ public final class LinkAndSyncHelper {
                 }
 
                 final var batch = new ByteArrayOutputStream();
+                final Map<String, String> groupIds = new LinkedHashMap<>();
                 int inBatch = 0;
                 byte[] frame;
                 while ((frame = readDelimited(plain)) != null) {
@@ -279,7 +284,7 @@ public final class LinkAndSyncHelper {
                         writeDelimited(batch, frame);
                         inBatch++;
                         if (inBatch >= 200) {
-                            final var counts = exportBatch(exporter, batch.toByteArray(), json);
+                            final var counts = exportBatch(exporter, batch.toByteArray(), json, groupIds);
                             jsonLines += counts[0];
                             exportErrors += counts[1];
                             batch.reset();
@@ -289,7 +294,7 @@ public final class LinkAndSyncHelper {
                 }
                 if (exporter != null) {
                     if (inBatch > 0) {
-                        final var counts = exportBatch(exporter, batch.toByteArray(), json);
+                        final var counts = exportBatch(exporter, batch.toByteArray(), json, groupIds);
                         jsonLines += counts[0];
                         exportErrors += counts[1];
                     }
@@ -298,6 +303,7 @@ public final class LinkAndSyncHelper {
                         logger.warn("Link and sync: backup validation reported: {}", problem);
                     }
                     exporter.close();
+                    writeGroupSidecar(out, groupIds);
                 }
             }
         }
@@ -309,8 +315,12 @@ public final class LinkAndSyncHelper {
                 rawOut);
     }
 
-    private static long[] exportBatch(final BackupJsonExporter exporter, final byte[] frames, final Writer json)
-            throws IOException {
+    private static long[] exportBatch(
+            final BackupJsonExporter exporter,
+            final byte[] frames,
+            final Writer json,
+            final Map<String, String> groupIds
+    ) throws IOException {
         long lines = 0;
         long errors = 0;
         final java.util.List<FrameExportResult> results;
@@ -325,6 +335,7 @@ public final class LinkAndSyncHelper {
                 json.write(r.getLine());
                 json.write('\n');
                 lines++;
+                noteGroupMasterKey(r.getLine(), groupIds);
             }
             if (r.getErrorMessage() != null) {
                 errors++;
@@ -334,6 +345,52 @@ public final class LinkAndSyncHelper {
             }
         }
         return new long[]{lines, errors};
+    }
+
+    /**
+     * The backup carries a group's <em>master key</em>, not its id. Derive the
+     * group identifier (what signal-cli/Desktop call {@code groupId}) so
+     * importers can key group conversations consistently; collected into a
+     * sidecar {@code out.groups.json} map of masterKey(b64) → groupId(b64).
+     */
+    private static void noteGroupMasterKey(final String jsonLine, final Map<String, String> groupIds) {
+        if (!jsonLine.contains("\"masterKey\"")) {
+            return;
+        }
+        final var m = MASTER_KEY_JSON.matcher(jsonLine);
+        while (m.find()) {
+            final var b64 = m.group(1);
+            if (groupIds.containsKey(b64)) {
+                continue;
+            }
+            try {
+                final var masterKey = new org.signal.libsignal.zkgroup.groups.GroupMasterKey(Base64.getDecoder()
+                        .decode(b64));
+                final var groupId = org.signal.libsignal.zkgroup.groups.GroupSecretParams.deriveFromMasterKey(masterKey)
+                        .getPublicParams()
+                        .getGroupIdentifier()
+                        .serialize();
+                groupIds.put(b64, Base64.getEncoder().encodeToString(groupId));
+            } catch (Exception e) {
+                logger.debug("Could not derive group id from master key: {}", e.toString());
+            }
+        }
+    }
+
+    private static void writeGroupSidecar(final File out, final Map<String, String> groupIds) throws IOException {
+        final var sidecar = new File(out.getPath() + ".groups.json");
+        try (var w = new OutputStreamWriter(new FileOutputStream(sidecar), StandardCharsets.UTF_8)) {
+            w.write("{\n");
+            var first = true;
+            for (final var e : groupIds.entrySet()) {
+                if (!first) {
+                    w.write(",\n");
+                }
+                first = false;
+                w.write("  \"" + e.getKey() + "\": \"" + e.getValue() + "\"");
+            }
+            w.write("\n}\n");
+        }
     }
 
     // ---- varint framing -----------------------------------------------------
