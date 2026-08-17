@@ -1321,6 +1321,12 @@ public class DbusManagerImpl implements Manager {
     }
 
     @Override
+    public void decryptLocalBackup(final java.io.File backupFile, final java.io.File out, final String backupKey)
+            throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
     public InputStream retrieveContactAvatar(final RecipientIdentifier.Single recipient) throws IOException, UnregisteredRecipientException {
         throw new UnsupportedOperationException();
     }

@@ -27,6 +27,7 @@ public class Commands {
         addCommand(new ListCallsCommand());
         addCommand(new JsonRpcDispatcherCommand());
         addCommand(new LinkCommand());
+        addCommand(new DecryptBackupCommand());
         addCommand(new ListAccountsCommand());
         addCommand(new ListContactsCommand());
         addCommand(new ListDevicesCommand());

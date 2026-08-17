@@ -109,7 +109,10 @@ public final class LinkAndSyncHelper {
             logger.info("Link and sync: downloaded {} bytes, decrypting", encrypted.length());
             final MessageBackupKey backupKey;
             try {
-                backupKey = new MessageBackupKey(new BackupKey(ephemeralBackupKey), aci.toByteArray());
+                // MessageBackupKey(BackupKey, byte[]) takes the *backup id*
+                // (16 bytes), which is derived from the key and our ACI.
+                final var bk = new BackupKey(ephemeralBackupKey);
+                backupKey = new MessageBackupKey(bk, bk.deriveBackupId(aci.getLibSignalAci()));
             } catch (org.signal.libsignal.zkgroup.InvalidInputException e) {
                 throw new IOException("Invalid ephemeral backup key in provisioning message", e);
             }
@@ -187,7 +190,7 @@ public final class LinkAndSyncHelper {
      * length-delimited frames to {@code out.binproto} and a JSON export to
      * {@code out}.
      */
-    static void decryptAndExport(final File encrypted, final MessageBackupKey key, final File out) throws IOException {
+    public static void decryptAndExport(final File encrypted, final MessageBackupKey key, final File out) throws IOException {
         final long total = encrypted.length();
         if (total < IV_SIZE + MAC_SIZE + 1) {
             throw new IOException("Transfer archive too small: " + total + " bytes");
@@ -267,6 +270,7 @@ public final class LinkAndSyncHelper {
                     final var started = BackupJsonExporter.start(backupInfo, false);
                     exporter = started.getFirst();
                     json.write(started.getSecond());
+                    json.write('\n');
                 } catch (Throwable t) {
                     logger.warn("Link and sync: JSON export unavailable ({}); raw frames are still written to {}",
                             t.toString(),

@@ -1614,6 +1614,11 @@ public class SignalAccount implements Closeable {
         save();
     }
 
+    /** The account entropy pool as stored (null when unknown); never generates one. */
+    public AccountEntropyPool getAccountEntropyPool() {
+        return accountEntropyPool;
+    }
+
     public AccountEntropyPool getOrCreateAccountEntropyPool() {
         if (accountEntropyPool == null) {
             accountEntropyPool = AccountEntropyPool.Companion.generate();

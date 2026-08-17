@@ -429,6 +429,17 @@ public interface Manager extends Closeable {
 
     InputStream retrieveAttachment(final String id) throws IOException;
 
+    /**
+     * Decrypt a Signal message backup that was encrypted for this account
+     * (Signal Android "local backup" {@code main} file, or a link-and-sync
+     * transfer archive) and export it as JSON lines to {@code out} (plus the
+     * raw frames as {@code out.binproto} and a group-id sidecar
+     * {@code out.groups.json}). {@code backupKey} overrides the key: either the
+     * 64-character account entropy pool / "backup key" phrase or 64 hex chars
+     * of message-backup key material; null uses the account's own entropy pool.
+     */
+    void decryptLocalBackup(java.io.File backupFile, java.io.File out, String backupKey) throws IOException;
+
     InputStream retrieveContactAvatar(final RecipientIdentifier.Single recipient) throws IOException, UnregisteredRecipientException;
 
     InputStream retrieveProfileAvatar(final RecipientIdentifier.Single recipient) throws IOException, UnregisteredRecipientException;

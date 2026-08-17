@@ -2073,4 +2073,36 @@ public class ManagerImpl implements Manager {
                 out,
                 java.time.Duration.ofMinutes(20));
     }
+
+    @Override
+    public void decryptLocalBackup(final java.io.File backupFile, final java.io.File out, final String backupKey)
+            throws IOException {
+        final var libAci = account.getAci().getLibSignalAci();
+        final org.signal.libsignal.messagebackup.MessageBackupKey key;
+        try {
+            if (backupKey != null && !backupKey.isBlank()) {
+                final var cleaned = backupKey.replaceAll("\\s+", "");
+                if (cleaned.matches("[0-9a-fA-F]{64}")) {
+                    final var bk = new org.signal.libsignal.messagebackup.BackupKey(java.util.HexFormat.of()
+                            .parseHex(cleaned));
+                    key = new org.signal.libsignal.messagebackup.MessageBackupKey(bk, bk.deriveBackupId(libAci));
+                } else if (org.signal.libsignal.messagebackup.AccountEntropyPool.isValid(cleaned.toLowerCase())) {
+                    key = new org.signal.libsignal.messagebackup.MessageBackupKey(cleaned.toLowerCase(), libAci);
+                } else {
+                    throw new IOException(
+                            "backupKey must be the 64-character backup key phrase (account entropy pool) or 64 hex characters");
+                }
+            } else {
+                final var aep = account.getAccountEntropyPool();
+                if (aep == null) {
+                    throw new IOException(
+                            "This account has no account entropy pool stored; pass the backup key explicitly");
+                }
+                key = new org.signal.libsignal.messagebackup.MessageBackupKey(aep.getValue(), libAci);
+            }
+        } catch (org.signal.libsignal.zkgroup.InvalidInputException e) {
+            throw new IOException("Invalid backup key material", e);
+        }
+        org.asamk.signal.manager.helper.LinkAndSyncHelper.decryptAndExport(backupFile, key, out);
+    }
 }
