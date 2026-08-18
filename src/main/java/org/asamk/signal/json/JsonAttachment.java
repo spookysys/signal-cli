@@ -13,7 +13,10 @@ record JsonAttachment(
         Integer width,
         Integer height,
         String caption,
-        Long uploadTimestamp
+        Long uploadTimestamp,
+        boolean voiceNote,
+        boolean gif,
+        boolean borderless
 ) {
 
     static JsonAttachment from(MessageEnvelope.Data.Attachment attachment) {
@@ -32,6 +35,9 @@ record JsonAttachment(
                 width,
                 height,
                 caption,
-                uploadTimestamp);
+                uploadTimestamp,
+                attachment.isVoiceNote(),
+                attachment.isGif(),
+                attachment.isBorderless());
     }
 }
